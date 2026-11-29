@@ -32,32 +32,32 @@ const TOYOTA_ECU_SVG = svgToDataUrl(`
   <text x="405" y="105" text-anchor="middle" fill="#7dd3fc" font-family="monospace" font-size="13" font-weight="bold">IG SW (IG2)</text>
   <text x="405" y="126" text-anchor="middle" fill="#cbd5e1" font-family="monospace" font-size="11">PIN 6 -> IG2</text>
   <!-- EFI Main Relay -->
-  <rect x="340" y="205" width="150" height="105" rx="8" fill="#172554" stroke="#60a5fa" stroke-width="2.5"/>
-  <text x="415" y="230" text-anchor="middle" fill="#93c5fd" font-family="monospace" font-size="13" font-weight="bold">EFI MAIN RELAY</text>
-  <text x="360" y="258" fill="#e2e8f0" font-family="monospace" font-size="11">30: +B Constant</text>
-  <text x="360" y="276" fill="#e2e8f0" font-family="monospace" font-size="11">85: Ground (E1)</text>
-  <text x="360" y="294" fill="#e2e8f0" font-family="monospace" font-size="11">86: ECM MREL | 87: Out</text>
+  <rect x="330" y="205" width="175" height="105" rx="8" fill="#172554" stroke="#60a5fa" stroke-width="2.5"/>
+  <text x="417" y="230" text-anchor="middle" fill="#93c5fd" font-family="monospace" font-size="13" font-weight="bold">EFI MAIN RELAY</text>
+  <text x="345" y="258" fill="#e2e8f0" font-family="monospace" font-size="11">30: +B Constant</text>
+  <text x="345" y="276" fill="#e2e8f0" font-family="monospace" font-size="11">85: Ground (E1)</text>
+  <text x="345" y="294" fill="#e2e8f0" font-family="monospace" font-size="10.5">86: ECM MREL | 87: Out</text>
   <!-- ECM -->
-  <rect x="580" y="75" width="275" height="235" rx="10" fill="#1e293b" stroke="#22c55e" stroke-width="2.5"/>
+  <rect x="570" y="75" width="295" height="235" rx="10" fill="#1e293b" stroke="#22c55e" stroke-width="2.5"/>
   <text x="717" y="103" text-anchor="middle" fill="#4ade80" font-family="monospace" font-size="15" font-weight="bold">ENGINE ECM (A24 / B31)</text>
-  <text x="600" y="138" fill="#fef08a" font-family="monospace" font-size="12">B31-12 (+B)  &lt;-- Red/White</text>
-  <text x="600" y="168" fill="#93c5fd" font-family="monospace" font-size="12">B31-28 (IGSW)&lt;-- Black/Red</text>
-  <text x="600" y="198" fill="#fb923c" font-family="monospace" font-size="12">A24-14 (IGT1)--&gt; Yellow (Cyl 1)</text>
-  <text x="600" y="228" fill="#fb923c" font-family="monospace" font-size="12">A24-15 (IGT2)--&gt; Green  (Cyl 2)</text>
-  <text x="600" y="258" fill="#c084fc" font-family="monospace" font-size="12">A24-22 (IGF) &lt;-- Blue/Yellow</text>
-  <text x="600" y="288" fill="#94a3b8" font-family="monospace" font-size="12">A24-01 (E1)  --&gt; Brown (GND)</text>
+  <text x="588" y="138" fill="#fef08a" font-family="monospace" font-size="12">B31-12 (+B)  &lt;-- Red/White</text>
+  <text x="588" y="168" fill="#93c5fd" font-family="monospace" font-size="12">B31-28 (IGSW)&lt;-- Black/Red</text>
+  <text x="588" y="198" fill="#fb923c" font-family="monospace" font-size="12">A24-14 (IGT1)--&gt; Yellow (Cyl 1)</text>
+  <text x="588" y="228" fill="#fb923c" font-family="monospace" font-size="12">A24-15 (IGT2)--&gt; Green  (Cyl 2)</text>
+  <text x="588" y="258" fill="#c084fc" font-family="monospace" font-size="12">A24-22 (IGF) &lt;-- Blue/Yellow</text>
+  <text x="588" y="288" fill="#94a3b8" font-family="monospace" font-size="12">A24-01 (E1)  --&gt; Brown (GND)</text>
   <!-- Coils -->
-  <rect x="580" y="365" width="275" height="115" rx="8" fill="#1e293b" stroke="#f97316" stroke-width="2"/>
+  <rect x="570" y="365" width="295" height="115" rx="8" fill="#1e293b" stroke="#f97316" stroke-width="2"/>
   <text x="717" y="392" text-anchor="middle" fill="#fdba74" font-family="monospace" font-size="14" font-weight="bold">4-PIN SMART IGNITION COILS</text>
-  <text x="600" y="420" fill="#fca5a5" font-family="monospace" font-size="12">PIN 1: +B 12V (Black/White from IG2)</text>
-  <text x="600" y="442" fill="#fde047" font-family="monospace" font-size="12">PIN 2: IGT Trigger (5V Pulse from ECM)</text>
-  <text x="600" y="464" fill="#c084fc" font-family="monospace" font-size="12">PIN 3: IGF Confirm | PIN 4: GND (Brown)</text>
+  <text x="586" y="420" fill="#fca5a5" font-family="monospace" font-size="11">PIN 1: +B 12V (Black/White from IG2)</text>
+  <text x="586" y="442" fill="#fde047" font-family="monospace" font-size="11">PIN 2: IGT Trigger (5V Pulse from ECM)</text>
+  <text x="586" y="464" fill="#c084fc" font-family="monospace" font-size="11">PIN 3: IGF Confirm | PIN 4: GND (Brown)</text>
   <!-- Wires -->
   <path d="M155 112 H200" stroke="#ef4444" stroke-width="4" fill="none"/>
   <path d="M290 112 H340" stroke="#ef4444" stroke-width="4" fill="none"/>
-  <path d="M470 112 H530 V164 H580" stroke="#f87171" stroke-width="3.5" fill="none"/>
-  <path d="M490 257 H545 V134 H580" stroke="#fbbf24" stroke-width="3.5" fill="none"/>
-  <path d="M510 112 V415 H580" stroke="#e2e8f0" stroke-width="3" stroke-dasharray="6,4" fill="none"/>
+  <path d="M470 112 H530 V164 H570" stroke="#f87171" stroke-width="3.5" fill="none"/>
+  <path d="M505 257 H545 V134 H570" stroke="#fbbf24" stroke-width="3.5" fill="none"/>
+  <path d="M510 112 V415 H570" stroke="#e2e8f0" stroke-width="3" stroke-dasharray="6,4" fill="none"/>
   <path d="M717 310 V365" stroke="#fb923c" stroke-width="3.5" fill="none"/>
   <!-- Ground Box -->
   <rect x="35" y="370" width="275" height="110" rx="8" fill="#111827" stroke="#64748b" stroke-width="2"/>

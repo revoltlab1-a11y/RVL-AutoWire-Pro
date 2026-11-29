@@ -14,9 +14,21 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://rvl-autowire-pro.netlify.app"),
   title: "RVL AutoWire Pro — Offline Vehicle Wiring Diagrams",
   description:
     "Fast offline-first automotive wiring diagrams, pinouts, technician tools, and community notes.",
+  verification: {
+    google: "YOU81wj4ORVh0gMa5Yz3dHLA2DiH12QcHoRLZMI2Kfw",
+  },
+  openGraph: {
+    title: "RVL AutoWire Pro — Auto Electrical Wiring Diagrams",
+    description:
+      "Fast offline-first automotive wiring diagrams, connector pinouts, and technician tools for workshops & students.",
+    url: "https://rvl-autowire-pro.netlify.app",
+    siteName: "RVL AutoWire Pro",
+    type: "website",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
