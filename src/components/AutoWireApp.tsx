@@ -27,6 +27,7 @@ import { PluginDrawer } from "@/components/PluginDrawer";
 import { PurchaseModal } from "@/components/PurchaseModal";
 import type { Lang } from "@/lib/i18n";
 import { UI_TEXT } from "@/lib/i18n";
+import { signOutFirebase } from "@/lib/firebaseClient";
 import {
   initializeOfflineStore,
   logoutSession,
@@ -187,6 +188,7 @@ export function AutoWireApp() {
 
   function handleLogout() {
     logoutSession();
+    void signOutFirebase();
     setUser(null);
     setShowAdmin(false);
     setActiveDiagramId(null);

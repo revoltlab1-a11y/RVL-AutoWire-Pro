@@ -1,8 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { Lock, ShieldCheck, UserPlus, WifiOff, Wrench, Zap } from "lucide-react";
-import { loginWithCredentials, registerUserAccount } from "@/lib/offlineDb";
+import { Lock, Mail, ShieldCheck, UserPlus, WifiOff, Zap } from "lucide-react";
+import {
+  isAdminEmail,
+  isFirebaseConfigured,
+  registerWithEmailFirebase,
+  sendFirebasePasswordReset,
+  signInWithEmailFirebase,
+  signInWithGoogleFirebase,
+} from "@/lib/firebaseClient";
+import {
+  loginWithCredentials,
+  registerUserAccount,
+  upsertExternalUserSession,
+} from "@/lib/offlineDb";
 import type { AppConfig, UserAccount } from "@/types/autowire";
 
 interface AuthScreenProps {
@@ -11,37 +23,159 @@ interface AuthScreenProps {
   onAuthenticated: (user: UserAccount) => void;
 }
 
+function formatAuthError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : "Authentication failed.";
+  if (msg.includes("auth/invalid-credential") || msg.includes("auth/wrong-password")) {
+    return "Incorrect email or password. Please try again.";
+  }
+  if (msg.includes("auth/user-not-found")) {
+    return "No account found for this email. Switch to Create Account.";
+  }
+  if (msg.includes("auth/email-already-in-use")) {
+    return "This email is already registered. Please Sign In instead.";
+  }
+  if (msg.includes("auth/weak-password")) {
+    return "Password must be at least 6 characters.";
+  }
+  if (msg.includes("auth/popup-closed-by-user")) {
+    return "Google sign-in popup was closed before completing login.";
+  }
+  if (msg.includes("auth/unauthorized-domain")) {
+    return "Add this domain (rvl-autowire-pro.netlify.app) under Firebase Console → Authentication → Settings → Authorized domains.";
+  }
+  return msg;
+}
+
 export function AuthScreen({ config, isOnline, onAuthenticated }: AuthScreenProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState<"technician" | "student">("technician");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  const firebaseReady = isFirebaseConfigured();
+
+  async function handleGoogleLogin() {
     setError("");
+    setNotice("");
+    if (!isOnline) {
+      setError(
+        "Google Sign-In needs internet for your first login. Offline users can sign in with their saved Email & Password."
+      );
+      return;
+    }
+    if (!firebaseReady) {
+      setError(
+        "Google Sign-In is not linked yet. Admin: add the 4 NEXT_PUBLIC_FIREBASE_* keys in Netlify Environment Variables."
+      );
+      return;
+    }
+
     setBusy(true);
     try {
-      const user =
-        mode === "login"
-          ? await loginWithCredentials(username, password)
-          : await registerUserAccount({ username, password, displayName, role });
+      const fbUser = await signInWithGoogleFirebase();
+      const userEmail = fbUser.email;
+      if (!userEmail) {
+        throw new Error("Google account did not return an email address.");
+      }
+      const user = await upsertExternalUserSession({
+        email: userEmail,
+        displayName: fbUser.displayName || userEmail.split("@")[0],
+        authProvider: "google",
+        role: isAdminEmail(userEmail) ? "admin" : "technician",
+      });
       onAuthenticated(user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed.");
+      setError(formatAuthError(err));
     } finally {
       setBusy(false);
     }
   }
 
-  function fillDemo(user: string, pass: string) {
-    setMode("login");
-    setUsername(user);
-    setPassword(pass);
+  async function handleEmailSubmit(e: React.FormEvent) {
+    e.preventDefault();
     setError("");
+    setNotice("");
+    setBusy(true);
+
+    try {
+      const cleanEmail = email.trim();
+
+      if (firebaseReady && isOnline && cleanEmail.includes("@")) {
+        if (mode === "login") {
+          const fbUser = await signInWithEmailFirebase(cleanEmail, password);
+          const userEmail = fbUser.email || cleanEmail;
+          const user = await upsertExternalUserSession({
+            email: userEmail,
+            displayName: fbUser.displayName || userEmail.split("@")[0],
+            authProvider: "email",
+            role: isAdminEmail(userEmail) ? "admin" : "technician",
+            password,
+          });
+          onAuthenticated(user);
+          return;
+        } else {
+          const fbUser = await registerWithEmailFirebase({
+            email: cleanEmail,
+            password,
+            displayName,
+          });
+          const userEmail = fbUser.email || cleanEmail;
+          const user = await upsertExternalUserSession({
+            email: userEmail,
+            displayName: displayName.trim() || userEmail.split("@")[0],
+            authProvider: "email",
+            role: isAdminEmail(userEmail) ? "admin" : role,
+            password,
+          });
+          onAuthenticated(user);
+          return;
+        }
+      }
+
+      // Offline / local fallback (for cached users or before Firebase keys are configured)
+      if (mode === "login") {
+        const user = await loginWithCredentials(cleanEmail, password);
+        onAuthenticated(user);
+      } else {
+        const user = await registerUserAccount({
+          username: cleanEmail,
+          password,
+          displayName,
+          role,
+        });
+        onAuthenticated(user);
+      }
+    } catch (err) {
+      setError(formatAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleForgotPassword() {
+    setError("");
+    setNotice("");
+    if (!email.trim() || !email.includes("@")) {
+      setError("Enter your email address above first, then click Forgot Password.");
+      return;
+    }
+    if (!firebaseReady || !isOnline) {
+      setError("Password reset requires internet and Firebase Email Auth.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await sendFirebasePasswordReset(email);
+      setNotice("Password reset email sent! Check your inbox.");
+    } catch (err) {
+      setError(formatAuthError(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -70,56 +204,37 @@ export function AuthScreen({ config, isOnline, onAuthenticated }: AuthScreenProp
                 <div>
                   <div className="font-semibold text-white">First Login = Offline Ready</div>
                   <div className="text-slate-400 mt-0.5">
-                    Sign in once with your username &amp; password. Diagrams and unlocked packs stay saved offline in your device.
+                    Sign in once with Google or your Email. Diagrams and unlocked packs stay saved offline in your device.
                   </div>
                 </div>
               </div>
               <div className="flex items-start gap-2.5 bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
                 <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-semibold text-white">Purchases Linked to Username</div>
+                  <div className="font-semibold text-white">Purchases Linked to Your Email</div>
                   <div className="text-slate-400 mt-0.5">
-                    Any Pro wiring pack or plugin unlocked via web in-app purchase is permanently bound to your username.
+                    Any Pro wiring pack or plugin unlocked via web in-app purchase is permanently bound to your account.
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-slate-800">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-2">
-              Quick Demo Logins (1-Click Fill)
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemo("tech1", "1234")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-sky-300 cursor-pointer"
-              >
-                <Wrench className="w-3.5 h-3.5" />
-                Technician: tech1 / 1234
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo("admin", "admin123")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-xs font-medium text-amber-300 cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                Admin: admin / admin123
-              </button>
-            </div>
+          <div className="mt-6 pt-4 border-t border-slate-800 text-[11px] text-slate-400">
+            Free for Technicians &amp; Automobile Students • Optional Pro Packs
           </div>
         </div>
 
         {/* Right form panel */}
         <div className="p-8 flex flex-col justify-center">
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center justify-between mb-5">
             <div className="inline-flex rounded-xl bg-slate-800 p-1">
               <button
                 type="button"
                 onClick={() => {
                   setMode("login");
                   setError("");
+                  setNotice("");
                 }}
                 className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   mode === "login"
@@ -134,6 +249,7 @@ export function AuthScreen({ config, isOnline, onAuthenticated }: AuthScreenProp
                 onClick={() => {
                   setMode("register");
                   setError("");
+                  setNotice("");
                 }}
                 className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   mode === "register"
@@ -156,19 +272,58 @@ export function AuthScreen({ config, isOnline, onAuthenticated }: AuthScreenProp
             </span>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Continue with Google Button */}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleGoogleLogin}
+            className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-semibold text-sm transition flex items-center justify-center gap-2.5 cursor-pointer shadow"
+          >
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+              />
+            </svg>
+            Continue with Google
+          </button>
+
+          <div className="my-4 flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-800" />
+            <span className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+              or with email
+            </span>
+            <div className="h-px flex-1 bg-slate-800" />
+          </div>
+
+          <form onSubmit={handleEmailSubmit} className="space-y-3.5">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Username
+                Email Address
               </label>
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. kasun_auto"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-sm text-white"
-              />
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@gmail.com"
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-sm text-white"
+                />
+              </div>
             </div>
 
             {mode === "register" && (
@@ -218,15 +373,26 @@ export function AuthScreen({ config, isOnline, onAuthenticated }: AuthScreenProp
             )}
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-slate-300">
+                  Password
+                </label>
+                {mode === "login" && firebaseReady && (
+                  <button
+                    type="button"
+                    onClick={handleForgotPassword}
+                    className="text-[11px] text-sky-400 hover:underline cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
               <input
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
+                placeholder="Enter password (min 6 chars)"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-sm text-white"
               />
             </div>
@@ -234,6 +400,12 @@ export function AuthScreen({ config, isOnline, onAuthenticated }: AuthScreenProp
             {error && (
               <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
                 {error}
+              </div>
+            )}
+
+            {notice && (
+              <div className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2">
+                {notice}
               </div>
             )}
 
@@ -250,7 +422,7 @@ export function AuthScreen({ config, isOnline, onAuthenticated }: AuthScreenProp
               ) : (
                 <>
                   <Lock className="w-4 h-4" />
-                  Login &amp; Cache Offline
+                  Sign In with Email
                 </>
               )}
             </button>

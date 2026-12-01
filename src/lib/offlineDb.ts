@@ -209,6 +209,42 @@ export async function registerUserAccount(params: {
   return newUser;
 }
 
+export async function upsertExternalUserSession(params: {
+  email: string;
+  displayName: string;
+  authProvider: "google" | "email";
+  role: UserRole;
+  password?: string;
+}): Promise<UserAccount> {
+  const db = await openDb();
+  const users = await getAll<UserAccount>(db, "users");
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const existing = users.find(
+    (u) =>
+      u.username.toLowerCase() === normalizedEmail ||
+      u.email?.toLowerCase() === normalizedEmail
+  );
+
+  const account: UserAccount = {
+    username: existing?.username ?? normalizedEmail,
+    password: params.password ?? existing?.password ?? "",
+    email: normalizedEmail,
+    authProvider: params.authProvider,
+    displayName:
+      params.displayName.trim() ||
+      existing?.displayName ||
+      normalizedEmail.split("@")[0],
+    role: params.role === "admin" || existing?.role === "admin" ? "admin" : params.role,
+    purchasedDiagramIds: existing?.purchasedDiagramIds ?? [],
+    purchasedPluginIds: existing?.purchasedPluginIds ?? [],
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+  };
+
+  await putItem(db, "users", account);
+  window.localStorage.setItem(SESSION_KEY, account.username);
+  return account;
+}
+
 export function logoutSession(): void {
   if (typeof window !== "undefined") {
     window.localStorage.removeItem(SESSION_KEY);

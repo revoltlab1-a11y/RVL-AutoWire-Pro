@@ -3,6 +3,8 @@ export type UserRole = "admin" | "technician" | "student";
 export interface UserAccount {
   username: string;
   password: string;
+  email?: string;
+  authProvider?: "google" | "email" | "local";
   displayName: string;
   role: UserRole;
   purchasedDiagramIds: string[];
