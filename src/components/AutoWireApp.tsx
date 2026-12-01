@@ -29,11 +29,18 @@ import type { Lang } from "@/lib/i18n";
 import { UI_TEXT } from "@/lib/i18n";
 import { signOutFirebase } from "@/lib/firebaseClient";
 import {
+  cloudDeleteDoc,
+  cloudPutDoc,
+  cloudSyncUserAccount,
+  pullOrInitCloudSnapshot,
+} from "@/lib/cloudSync";
+import {
   initializeOfflineStore,
   logoutSession,
   removeCategory,
   removeDiagram,
   removePlugin,
+  replaceStoreItems,
   saveAppConfig,
   saveCategory,
   saveComment,
@@ -92,9 +99,54 @@ export function AutoWireApp() {
     () => true
   );
   const [simulatedOffline, setSimulatedOffline] = useState(false);
+  const [cloudSynced, setCloudSynced] = useState(false);
   const isOnline = browserOnline && !simulatedOffline;
 
   const t = UI_TEXT[lang];
+
+  const syncWithCloud = useCallback(
+    async (
+      currentUser: UserAccount | null,
+      fallback: {
+        categories: VehicleCategory[];
+        diagrams: WiringDiagram[];
+        comments: DiagramComment[];
+        plugins: AppPlugin[];
+        config: AppConfig;
+      }
+    ) => {
+      if (!navigator.onLine) return;
+      const res = await pullOrInitCloudSnapshot({
+        isAdmin: currentUser?.role === "admin",
+        localFallback: fallback,
+      });
+      if (res.connected && res.snapshot) {
+        setCloudSynced(true);
+        const snap = res.snapshot;
+        setCategories(snap.categories);
+        setDiagrams(snap.diagrams);
+        setComments(snap.comments);
+        setPlugins(snap.plugins);
+        if (snap.config) setConfig(snap.config);
+
+        await Promise.all([
+          replaceStoreItems("categories", snap.categories),
+          replaceStoreItems("diagrams", snap.diagrams),
+          replaceStoreItems("comments", snap.comments),
+          replaceStoreItems("plugins", snap.plugins),
+          snap.config ? replaceStoreItems("config", [snap.config]) : Promise.resolve(),
+        ]);
+      } else {
+        setCloudSynced(res.connected);
+      }
+
+      if (currentUser) {
+        const mergedUser = await cloudSyncUserAccount(currentUser);
+        setUser(mergedUser);
+      }
+    },
+    []
+  );
 
   const loadData = useCallback(async () => {
     try {
@@ -105,10 +157,18 @@ export function AutoWireApp() {
       setPlugins(store.plugins);
       setConfig(store.config);
       setUser(store.activeUser);
+
+      await syncWithCloud(store.activeUser, {
+        categories: store.categories,
+        diagrams: store.diagrams,
+        comments: store.comments,
+        plugins: store.plugins,
+        config: store.config,
+      });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [syncWithCloud]);
 
   useEffect(() => {
     loadData();
@@ -117,10 +177,13 @@ export function AutoWireApp() {
   // Auto-sync pending comments whenever connection comes back online
   useEffect(() => {
     if (!isOnline) return;
-    const hasPending = comments.some((c) => c.syncStatus === "pending");
-    if (!hasPending) return;
-    syncPendingCommentsInDb().then((synced) => {
+    const pending = comments.filter((c) => c.syncStatus === "pending");
+    if (pending.length === 0) return;
+    syncPendingCommentsInDb().then(async (synced) => {
       setComments(synced);
+      for (const item of pending) {
+        await cloudPutDoc("comments", item.id, { ...item, syncStatus: "synced" });
+      }
     });
   }, [isOnline, comments]);
 
@@ -172,6 +235,9 @@ export function AutoWireApp() {
       syncStatus: isOnline ? "synced" : "pending",
     };
     await saveComment(newComment);
+    if (isOnline) {
+      await cloudPutDoc("comments", newComment.id, newComment);
+    }
     setComments((prev) => [newComment, ...prev]);
   }
 
@@ -182,7 +248,8 @@ export function AutoWireApp() {
       purchaseTarget.type,
       purchaseTarget.id
     );
-    setUser(updatedUser);
+    const syncedUser = isOnline ? await cloudSyncUserAccount(updatedUser) : updatedUser;
+    setUser(syncedUser);
     setPurchaseTarget(null);
   }
 
@@ -210,7 +277,16 @@ export function AutoWireApp() {
       <AuthScreen
         config={config}
         isOnline={isOnline}
-        onAuthenticated={(loggedInUser) => setUser(loggedInUser)}
+        onAuthenticated={(loggedInUser) => {
+          setUser(loggedInUser);
+          void syncWithCloud(loggedInUser, {
+            categories,
+            diagrams,
+            comments,
+            plugins,
+            config,
+          });
+        }}
       />
     );
   }
@@ -223,8 +299,19 @@ export function AutoWireApp() {
           <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           {config.announcement}
         </span>
-        <span className="font-mono text-sky-300/90">
-          Logged in: @{user.username} ({user.role})
+        <span className="font-mono text-sky-300/90 flex items-center gap-2">
+          <span
+            className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+              cloudSynced
+                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                : "bg-slate-800 text-slate-300 border border-slate-700"
+            }`}
+          >
+            {cloudSynced ? "Cloud Synced" : "Local Offline DB"}
+          </span>
+          <span>
+            @{user.username} ({user.role})
+          </span>
         </span>
       </div>
 
@@ -621,22 +708,27 @@ export function AutoWireApp() {
           onClose={() => setShowAdmin(false)}
           onSaveDiagram={async (d) => {
             await saveDiagram(d);
+            if (isOnline) await cloudPutDoc("diagrams", d.id, d);
             setDiagrams((prev) => [d, ...prev.filter((x) => x.id !== d.id)]);
           }}
           onDeleteDiagram={async (id) => {
             await removeDiagram(id);
+            if (isOnline) await cloudDeleteDoc("diagrams", id);
             setDiagrams((prev) => prev.filter((x) => x.id !== id));
           }}
           onSaveCategory={async (cat) => {
             await saveCategory(cat);
+            if (isOnline) await cloudPutDoc("categories", cat.id, cat);
             setCategories((prev) => [...prev.filter((c) => c.id !== cat.id), cat]);
           }}
           onDeleteCategory={async (id) => {
             await removeCategory(id);
+            if (isOnline) await cloudDeleteDoc("categories", id);
             setCategories((prev) => prev.filter((c) => c.id !== id));
           }}
           onSavePlugin={async (plugin) => {
             await savePlugin(plugin);
+            if (isOnline) await cloudPutDoc("plugins", plugin.id, plugin);
             setPlugins((prev) => {
               const exists = prev.some((x) => x.id === plugin.id);
               return exists
@@ -646,10 +738,12 @@ export function AutoWireApp() {
           }}
           onDeletePlugin={async (id) => {
             await removePlugin(id);
+            if (isOnline) await cloudDeleteDoc("plugins", id);
             setPlugins((prev) => prev.filter((p) => p.id !== id));
           }}
           onSaveConfig={async (nextCfg) => {
             await saveAppConfig(nextCfg);
+            if (isOnline) await cloudPutDoc("config", "main", nextCfg);
             setConfig(nextCfg);
           }}
         />

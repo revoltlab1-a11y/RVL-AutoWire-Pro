@@ -35,17 +35,22 @@ export function isFirebaseConfigured(): boolean {
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
 
-function getFirebaseAuth(): Auth {
+export function getFirebaseApp(): FirebaseApp {
   if (!isFirebaseConfigured()) {
     throw new Error(
-      "Google / Firebase Auth is not configured yet. Add NEXT_PUBLIC_FIREBASE_* keys in Netlify Environment Variables."
+      "Google / Firebase is not configured yet. Add NEXT_PUBLIC_FIREBASE_* keys in Netlify Environment Variables."
     );
   }
   if (!cachedApp) {
     cachedApp = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
   }
+  return cachedApp;
+}
+
+function getFirebaseAuth(): Auth {
+  const app = getFirebaseApp();
   if (!cachedAuth) {
-    cachedAuth = getAuth(cachedApp);
+    cachedAuth = getAuth(app);
     setPersistence(cachedAuth, browserLocalPersistence).catch(() => undefined);
   }
   return cachedAuth;

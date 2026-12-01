@@ -99,10 +99,18 @@ async function seedStoreIfEmpty<T>(
   storeName: StoreName,
   seedItems: T[]
 ): Promise<T[]> {
+  const seedFlagKey = `rvl_seeded_${storeName}`;
   const existing = await getAll<T>(db, storeName);
-  if (existing.length > 0) {
+  const alreadySeeded =
+    typeof window !== "undefined" && window.localStorage.getItem(seedFlagKey) === "1";
+
+  if (existing.length > 0 || alreadySeeded) {
+    if (typeof window !== "undefined" && !alreadySeeded) {
+      window.localStorage.setItem(seedFlagKey, "1");
+    }
     return existing;
   }
+
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(storeName, "readwrite");
     const store = tx.objectStore(storeName);
@@ -112,7 +120,30 @@ async function seedStoreIfEmpty<T>(
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(seedFlagKey, "1");
+  }
   return seedItems;
+}
+
+export async function replaceStoreItems<T>(
+  storeName: StoreName,
+  items: T[]
+): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, "readwrite");
+    const store = tx.objectStore(storeName);
+    store.clear();
+    for (const item of items) {
+      store.put(item);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(`rvl_seeded_${storeName}`, "1");
+  }
 }
 
 export interface HydratedStore {
