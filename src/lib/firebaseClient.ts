@@ -5,11 +5,14 @@ import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
+  onAuthStateChanged,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type Auth,
@@ -66,12 +69,60 @@ export function isAdminEmail(email: string | null | undefined): boolean {
   return allowList.includes(email.trim().toLowerCase());
 }
 
-export async function signInWithGoogleFirebase(): Promise<User> {
+export function warmUpFirebaseAuth(): void {
+  if (!isFirebaseConfigured()) return;
+  try {
+    getFirebaseAuth();
+  } catch {
+    // Ignore warmup failure
+  }
+}
+
+export async function signInWithGoogleFirebase(): Promise<User | null> {
   const auth = getFirebaseAuth();
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
-  const cred = await signInWithPopup(auth, provider);
-  return cred.user;
+
+  try {
+    const cred = await signInWithPopup(auth, provider);
+    return cred.user;
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? "";
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      // Mobile browsers (especially iOS Safari / PWA) block popups; use full-page redirect
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function completeGoogleRedirectIfPending(): Promise<User | null> {
+  if (!isFirebaseConfigured()) return null;
+  const auth = getFirebaseAuth();
+  const result = await getRedirectResult(auth);
+  if (result?.user) {
+    return result.user;
+  }
+  if (auth.currentUser) {
+    return auth.currentUser;
+  }
+  return await new Promise<User | null>((resolve) => {
+    const timer = setTimeout(() => {
+      unsub();
+      resolve(null);
+    }, 1200);
+    const unsub = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        clearTimeout(timer);
+        unsub();
+        resolve(user);
+      }
+    });
+  });
 }
 
 export async function signInWithEmailFirebase(

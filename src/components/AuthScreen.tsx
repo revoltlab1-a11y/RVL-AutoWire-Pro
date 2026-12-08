@@ -1,14 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Lock, Mail, ShieldCheck, UserPlus, WifiOff, Zap } from "lucide-react";
 import {
+  completeGoogleRedirectIfPending,
   isAdminEmail,
   isFirebaseConfigured,
   registerWithEmailFirebase,
   sendFirebasePasswordReset,
   signInWithEmailFirebase,
   signInWithGoogleFirebase,
+  warmUpFirebaseAuth,
 } from "@/lib/firebaseClient";
 import {
   loginWithCredentials,
@@ -40,6 +42,9 @@ function formatAuthError(err: unknown): string {
   if (msg.includes("auth/popup-closed-by-user")) {
     return "Google sign-in popup was closed before completing login.";
   }
+  if (msg.includes("auth/popup-blocked")) {
+    return "Your browser blocked the Google popup. Allow pop-ups in browser settings or use Email Sign-In below.";
+  }
   if (msg.includes("auth/unauthorized-domain")) {
     return "Add this domain (rvl-autowire-pro.netlify.app) under Firebase Console → Authentication → Settings → Authorized domains.";
   }
@@ -57,6 +62,34 @@ export function AuthScreen({ config, isOnline, onAuthenticated }: AuthScreenProp
   const [busy, setBusy] = useState(false);
 
   const firebaseReady = isFirebaseConfigured();
+  const onAuthenticatedRef = useRef(onAuthenticated);
+
+  useEffect(() => {
+    onAuthenticatedRef.current = onAuthenticated;
+  }, [onAuthenticated]);
+
+  useEffect(() => {
+    if (!firebaseReady) return;
+    warmUpFirebaseAuth();
+    let cancelled = false;
+    completeGoogleRedirectIfPending()
+      .then(async (fbUser) => {
+        if (cancelled || !fbUser?.email) return;
+        const user = await upsertExternalUserSession({
+          email: fbUser.email,
+          displayName: fbUser.displayName || fbUser.email.split("@")[0],
+          authProvider: "google",
+          role: isAdminEmail(fbUser.email) ? "admin" : "technician",
+        });
+        if (!cancelled) onAuthenticatedRef.current(user);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(formatAuthError(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseReady]);
 
   async function handleGoogleLogin() {
     setError("");
@@ -77,6 +110,11 @@ export function AuthScreen({ config, isOnline, onAuthenticated }: AuthScreenProp
     setBusy(true);
     try {
       const fbUser = await signInWithGoogleFirebase();
+      if (!fbUser) {
+        // Redirect flow started; browser will navigate to Google
+        setNotice("Redirecting to Google account picker...");
+        return;
+      }
       const userEmail = fbUser.email;
       if (!userEmail) {
         throw new Error("Google account did not return an email address.");
